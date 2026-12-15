@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "agentic-code-review"
 version = "0.0.0"
-description = "Self-hosted agent that reviews GitHub pull requests and proposes tested fixes"
+description = "Self-hosted AI agent that learns a codebase, reviews pull requests and proposes tested fixes"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = []

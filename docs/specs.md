@@ -13,6 +13,12 @@ Commercial tools such as Greptile, CodeRabbit and Cursor Bugbot already review
 and fix pull requests. This project does not try to replace them. It is an open,
 self-hosted implementation whose retrieval choices can be measured one by one.
 
+The project has two core parts, and everything else exists to serve them:
+
+- **RAG:** a knowledge base of the codebase that stays up to date.
+- **Agent:** a reviewer that searches this knowledge base, checks its findings,
+  and writes fixes that are tested before a person approves them.
+
 ## 2. Research question
 
 > Which kinds of repository context help an LLM find bugs in a pull request,
@@ -30,8 +36,10 @@ for all eight models it tested as structured context was added.
 - Any language for search and review. Python and Swift are the evaluated ones
 - A knowledge base of the repository: code, summaries, docs and history
 - Fixes limited to code that is part of the diff
-- One self-hosted instance for one owner and their repositories
-- MCP tools `search_code`, `grep` and `read_file`
+- One self-hosted server for one team and its repositories, delivered as a Docker
+  image
+- MCP tools `search_code`, `grep` and `read_file`, served over HTTP so that the
+  team shares one knowledge base
 - A reproducible evaluation
 
 ### Out of scope for v1
@@ -54,7 +62,7 @@ flowchart TB
     AG <--> LLM[LLM via LiteLLM]
     AG -.-> LF[Langfuse]
     AG --> RET[Retrieval]
-    MCP[MCP server] --> RET
+    MCP[MCP over HTTP] --> RET
     RET --> DB[(Qdrant + SQLite)]
     IDX[Indexer] --> DB
 ```
@@ -234,6 +242,7 @@ sequenceDiagram
 | `GET /reviews/{id}` | Status and findings |
 | `POST /search` | Code search |
 | `GET /index` | State of the knowledge base |
+| `/mcp` | MCP server for coding tools |
 | `GET /healthz` | Health check |
 
 Webhook deliveries can repeat, so jobs are unique per pull request and commit.
@@ -255,6 +264,28 @@ read from the base branch, so a pull request cannot change its own limits.
 Per instance, in environment variables: LLM key and model, GitHub App
 credentials, webhook secret, API key, and optional Langfuse keys. The server
 checks them at startup and names any that are missing.
+
+### 4.9 Deployment
+
+One Docker image contains the whole application. The start command selects the
+role:
+
+| Service | Image | Role |
+| --- | --- | --- |
+| `api` | this project | FastAPI and MCP |
+| `worker` | this project | Indexing, reviews and fixes |
+| `redis` | official | Job queue |
+| `qdrant` | official | Vector search |
+
+- Docker Compose starts all four services. Only `api` is exposed, behind HTTPS.
+- Data lives in volumes: SQLite, Qdrant and the embedding model. Replacing the
+  image keeps the knowledge base.
+- `api` and `worker` share SQLite, so both run on the same machine.
+- The image runs as a non-root user, has a health check and contains no keys.
+- GitHub Actions tests the image, builds it for AMD64 and ARM64, and publishes
+  versioned tags to GitHub Container Registry.
+- The LLM is remote, so no GPU is needed. Memory needs are measured in M4 and
+  listed in the README.
 
 ## 5. Running LLMs in production
 
@@ -328,7 +359,10 @@ Fix success is measured on Python only, because building the iOS app is slow.
 
 ## 7. Security
 
-- Webhook signatures are verified. Other endpoints require an API key.
+- Webhook signatures are verified. Other endpoints, including MCP, require an API
+  key.
+- The team shares one API key. Anyone who has it can search every indexed
+  repository, so index only repositories that the whole team may read.
 - Code, comments and commit messages are untrusted input. The model cannot push,
   merge or read secrets. Ordinary code checks every action it proposes.
 - A small set of prompt injection cases runs with the evaluation.

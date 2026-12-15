@@ -1,55 +1,73 @@
 # agentic-code-review
 
-A self-hosted agent that reviews GitHub pull requests, looks for bugs using
-context from the whole repository, and proposes fixes that a person approves.
+A self-hosted AI agent that learns your team's codebase, reviews every pull
+request with that knowledge, and proposes tested fixes.
 
 > **Status: planning.** The specs and roadmap are written. No feature is
-> implemented yet.
+> implemented yet, and no Docker image is published yet.
 
-## What it will do
+## RAG: a knowledge base of your codebase
 
-- **Review** a pull request and comment on likely bugs, line by line.
-- **Fix** a bug on a separate branch, let the repository's CI test it, and apply
-  it only when someone with write access comments `/agent apply`.
-- **Build a knowledge base** of the repository: code, summaries, docs and
-  history. The agent searches it to understand code that is not in the diff.
-- **Serve** the same search tools to Claude Code, Cursor and other MCP clients.
-- **Measure** itself: bugs found, false comments, fix success, cost and latency.
+- Combines code, file summaries, module overviews, docs and git history
+- Finds code by meaning and by keyword, and finds usages with exact search
+- Follows the default branch, so reviews do not rely on old code
+- Available to the whole team in Claude Code, Cursor and other MCP clients
+
+## Agent: from finding a bug to a tested fix
+
+- Searches the knowledge base with tools until it has enough context, within
+  fixed limits on calls and cost
+- Comments on likely bugs, line by line, after checking its own findings
+- Writes a fix on a separate branch, reads the CI result and tries again if the
+  tests fail
+- Changes a pull request only after someone with write access comments
+  `/agent apply`
+
+Both parts are measured: bugs found, false comments, retrieval recall, fix
+success, cost and latency.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    GH[GitHub App] -->|webhook| API[FastAPI]
-    API --> Q[Redis queue]
-    Q --> W[Worker]
-    W --> R[Retrieval]
-    R --> DB[(Qdrant + SQLite)]
-    W <--> LLM[LLM provider]
-    W -->|comments, fix branch| GH
+    GH[GitHub] -->|push, pull request| S[Server]
+    S --> KB[(Knowledge base)]
+    S --> A[Agent]
+    A <-->|search tools| KB
+    A <--> LLM[LLM provider]
+    A -->|comments, fix branch| GH
+    IDE[Claude Code, Cursor] <-->|MCP| S
 ```
+
+## Deployment
+
+The project is delivered as one Docker image. Docker Compose starts it together
+with Qdrant and Redis on any machine that runs Docker. One team runs one server:
+
+1. Set the keys in `.env`.
+2. Start the services with `docker compose up -d`.
+3. Install the GitHub App on the chosen repositories.
+
+Team members need no extra account. They keep working in GitHub.
 
 ## Planned stack
 
 | Area | Tools |
 | --- | --- |
-| Knowledge base | Qdrant, FastEmbed, SQLite |
-| Exact search | ripgrep |
-| Agent | LangGraph, LiteLLM |
-| Server | FastAPI, Redis, RQ |
+| RAG | Qdrant, FastEmbed, SQLite, ripgrep |
+| Agent | LangGraph, LiteLLM, MCP Python SDK |
 | Evaluation and tracing | pytest-based eval runner, Langfuse |
-| Integration | GitHub App, MCP Python SDK |
-| Delivery | Docker Compose, GitHub Actions |
+| Server | FastAPI, Redis, RQ, GitHub App |
+| Delivery | Docker, GitHub Actions, GitHub Container Registry |
 
 Search and review work on text, so any language can be used. Python and Swift are
 the ones covered by the evaluation.
 
-## Bring your own keys
+## Your keys and your code
 
-There are no user accounts. Each person runs their own instance and sets their
-keys as environment variables. Building the knowledge base sends source files to
-the LLM provider you choose, and a review sends the diff and related code. Both
-also go to Langfuse if you enable tracing.
+You bring your own LLM key. Building the knowledge base sends source files to the
+LLM provider you choose, and a review sends the diff and related code. Both also
+go to Langfuse if you enable tracing.
 
 ## Docs
 

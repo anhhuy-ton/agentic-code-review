@@ -52,7 +52,8 @@ with file and line.
 - [ ] Temporary overlay for the files a pull request changes
 - [ ] Line comments, with dry-run as the default
 - [ ] Budgets, timeouts and clear failure messages
-- [ ] Docker Compose setup
+- [ ] Docker image with `api` and `worker` roles, and a Docker Compose setup
+- [ ] Measure memory needs
 
 **Done when:** opening a pull request in a test repository produces useful
 comments without manual steps.
@@ -72,24 +73,26 @@ comment.
 - [ ] Evaluation gate in CI
 - [ ] Prompt injection test set
 - [ ] Feedback from reactions and applied fixes
-- [ ] MCP server with `search_code`, `grep` and `read_file`
+- [ ] MCP over HTTP with `search_code`, `grep` and `read_file`
+- [ ] Versioned Docker image on GitHub Container Registry, for AMD64 and ARM64
+- [ ] Setup guide: keys, GitHub App, HTTPS, backup and upgrade
 - [ ] Deployed demo on a small server
 - [ ] Report and demo recording
 
-**Done when:** a new user can run the project from the README, and the report is
-published.
+**Done when:** a new team can host the published image by following the README,
+and the report is published.
 
 ## If time runs short
 
 Cut in this order:
 
-1. Deployed demo (keep Docker Compose and the recording)
+1. Deployed demo (keep the Docker image and the recording)
 2. Feedback loop
 3. Autofix retries (keep a single attempt)
 4. Autofix
 
-Do not cut the dataset, the baseline or the comparison of variants. They are the
-point of the project.
+Do not cut the knowledge base, the agent, the dataset or the comparison of
+variants. They are the point of the project.
 
 ## Later
 
