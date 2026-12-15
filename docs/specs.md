@@ -1,6 +1,7 @@
 # Specs
 
-Status: draft, nothing implemented yet.
+Status: agreed for v1 on 2026-12-15, nothing implemented yet. New ideas go to
+"Later" in the [roadmap](roadmap.md), not into v1.
 
 ## 1. Problem
 
@@ -74,17 +75,26 @@ directly. The diagram leaves those links out to stay readable.
 
 | Job | Choice | Why |
 | --- | --- | --- |
-| Exact search | ripgrep | Finds usages in any language, no index needed |
-| Dense and BM25 vectors | `fastembed` | Runs locally, no API cost |
+| Language and tools | Python 3.12, uv, Ruff, pytest | Standard, fast setup |
+| Settings and schemas | Pydantic | Checks configuration and LLM output |
+| Command line | Typer | Small and typed |
+| Embeddings | FastEmbed with `jina-embeddings-v2-base-code` | Made for code, runs on a CPU, no API cost |
+| Keyword search | FastEmbed BM25 | Finds exact names that embeddings miss |
 | Hybrid search | Qdrant | Dense and sparse search with filters in one engine |
+| Exact search | ripgrep | Finds usages in any language, no index needed |
 | Summaries, reviews, caches | SQLite | One file, no extra service |
 | Agent workflow | LangGraph | Explicit states, bounded loops, resumable runs |
 | LLM access | LiteLLM | Switch provider by configuration |
+| Tool access | Official MCP SDK | Standard protocol |
 | Web server | FastAPI | Typed API with generated docs |
 | Background jobs | Redis + RQ | Reviews take longer than a webhook may wait |
 | GitHub access | GitHub App, PyGithub, unidiff | Narrow permissions, and its commits trigger CI |
 | Tracing | Langfuse Cloud, optional | No service to host |
-| Tool access | Official MCP SDK | Standard protocol |
+| Delivery | Docker, GitHub Actions, GitHub Container Registry | One image to host |
+
+The embedding model is the starting choice. It is compared with the much smaller
+`bge-small-en-v1.5` before the index format is fixed. The default LLM is chosen
+in M2 from measured quality and cost.
 
 LangChain chains, LlamaIndex, Neo4j and Celery are left out on purpose. Nothing
 in v1 needs them. Syntax-aware parsing with tree-sitter is added only if error
@@ -252,14 +262,13 @@ Webhook deliveries can repeat, so jobs are unique per pull request and commit.
 Per repository, in `.agentic-review.yml`:
 
 ```yaml
-autofix: new_branch   # off | new_branch | existing_branch
+autofix: true         # fixes always wait for /agent apply
 max_attempts: 3
 max_cost_usd: 0.50    # per pull request
 ```
 
-`new_branch` is the default and waits for `/agent apply`. `existing_branch`
-pushes directly to the pull request and must be chosen explicitly. The file is
-read from the base branch, so a pull request cannot change its own limits.
+The file is read from the base branch, so a pull request cannot change its own
+limits.
 
 Per instance, in environment variables: LLM key and model, GitHub App
 credentials, webhook secret, API key, and optional Langfuse keys. The server
@@ -295,11 +304,8 @@ role:
   evaluation in CI. A clear drop against the stored baseline fails the check.
 - **Cost control.** Each pull request has a budget. Responses are cached during
   evaluation.
-- **Resilience.** Timeouts, limited retries and an optional fallback model. A
-  failed review says so on the pull request.
-- **Feedback loop.** Reactions on comments and applied fixes are stored. They
-  give a live acceptance rate and suggest new evaluation cases, which are
-  checked by hand before use.
+- **Resilience.** Timeouts and limited retries. A failed review says so on the
+  pull request.
 
 ## 6. Evaluation
 

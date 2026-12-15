@@ -1,105 +1,59 @@
 # Roadmap
 
-Milestones are in build order, and each one ends in something that can be shown.
-Evaluation comes before the server, so that decisions are based on measurements.
-See [specs](specs.md) for the details.
+Milestones are in build order. Each one ends in something that works on its own
+and can be shown. Evaluation comes before the server, so that decisions are based
+on measurements.
 
-## M0: Project setup
+- [Specs](specs.md) say what is built and why.
+- The [implementation plan](plan.md) splits each milestone into components with
+  steps and checkpoints.
 
-- [x] Repository and package skeleton
-- [x] Specs and roadmap
+| Milestone | Focus | Result to show | Components |
+| --- | --- | --- | --- |
+| M1 | RAG | Search any repository by meaning, keyword or exact text | 1 to 6 |
+| M2 | Evaluation | First review results with numbers | 7 to 10 |
+| M3 | Knowledge base and agent | Answer to the research question | 11 to 13 |
+| M4 | Product | Docker image that reviews real pull requests | 14 to 17 |
+| M5 | Agent with actions | Tested fixes applied with one comment | 18 to 19 |
+| M6 | Release | MCP, safety tests, published image and report | 20 to 22 |
 
-## M1: Index and search
+M0, the repository setup with specs and plan, is done.
 
-- [ ] Split code and docs into overlapping text chunks
-- [ ] Embeddings with a content-hash cache
-- [ ] Updates by comparing file hashes: added, modified, deleted and renamed
-- [ ] Test that step-by-step updates match an index built from scratch
-- [ ] Hybrid search in Qdrant
-- [ ] Usage search with ripgrep
-- [ ] CLI commands `index` and `search`
-- [ ] Tests and lint in GitHub Actions
+## Decision points
 
-**Done when:** a search in a Python and a Swift repository returns relevant code
-with file and line.
+Stop and decide before going on:
 
-## M2: Dataset and baseline
-
-- [ ] Build five cases and decide the final dataset size
-- [ ] Complete and review the dataset
-- [ ] Minimal review graph with structured findings and verification
-- [ ] Evaluation runner with caching and Langfuse tracing
-- [ ] Results for variants A (diff only), B (hybrid search) and C (+ usages)
-
-**Done when:** one command reproduces the baseline on the development set.
-
-## M3: Knowledge base and agentic retrieval
-
-- [ ] File summaries and module overviews, updated only for changed files
-- [ ] Git history as a searchable layer
-- [ ] Results for variant D (+ knowledge base), including its build cost
-- [ ] Bounded agentic retrieval and results for variant E
-- [ ] Final run on the test set, with error analysis
-
-**Done when:** the research question is answered with numbers.
-
-## M4: Server and review bot
-
-- [ ] FastAPI server, Redis queue and worker
-- [ ] GitHub App with signature checks and duplicate handling
-- [ ] Knowledge base update on pushes to the default branch, and a check before
-  each review
-- [ ] Temporary overlay for the files a pull request changes
-- [ ] Line comments, with dry-run as the default
-- [ ] Budgets, timeouts and clear failure messages
-- [ ] Docker image with `api` and `worker` roles, and a Docker Compose setup
-- [ ] Measure memory needs
-
-**Done when:** opening a pull request in a test repository produces useful
-comments without manual steps.
-
-## M5: Autofix
-
-- [ ] Patch generation with scope, size and syntax checks
-- [ ] Fix branch, CI result and up to three attempts
-- [ ] `/agent apply` with permission and commit checks
-- [ ] Fix success rate on Python cases
-
-**Done when:** a fix that passed CI can be applied to a pull request with one
-comment.
-
-## M6: LLMOps, MCP and release
-
-- [ ] Evaluation gate in CI
-- [ ] Prompt injection test set
-- [ ] Feedback from reactions and applied fixes
-- [ ] MCP over HTTP with `search_code`, `grep` and `read_file`
-- [ ] Versioned Docker image on GitHub Container Registry, for AMD64 and ARM64
-- [ ] Setup guide: keys, GitHub App, HTTPS, backup and upgrade
-- [ ] Deployed demo on a small server
-- [ ] Report and demo recording
-
-**Done when:** a new team can host the published image by following the README,
-and the report is published.
+1. **After component 4:** is search good enough on the sample questions? If not,
+   fix chunking and search before adding an LLM.
+2. **After the first five bugs in component 8:** is the effort per bug
+   acceptable? If not, reduce the dataset or add an existing benchmark.
+3. **After M3:** which retrieval mode becomes the default? Use the numbers, even
+   if the simple one wins.
+4. **Before M5:** is the rate of false comments acceptable? Do not write fixes for
+   bugs that are not real.
 
 ## If time runs short
 
 Cut in this order:
 
-1. Deployed demo (keep the Docker image and the recording)
-2. Feedback loop
-3. Autofix retries (keep a single attempt)
-4. Autofix
+1. Retries in autofix (keep a single attempt)
+2. Autofix
+3. MCP
 
 Do not cut the knowledge base, the agent, the dataset or the comparison of
 variants. They are the point of the project.
 
 ## Later
 
-- Reranker, possibly fine-tuned on the collected feedback
+- Fine-tuned embedding model, trained on pairs of commit message and changed code
+- Reranker
 - Syntax-aware chunks and a code graph with tree-sitter, if error analysis shows
   a need
+- Feedback loop from reactions and applied fixes, once there are real users
+- Public demo server
+- Pushing fixes directly to the pull request branch
+- Fallback LLM
 - Review of the result after merging with the base branch
+- Fixes outside the diff
 - Evaluation data for TypeScript and other languages
 - Comparison with PR-Agent as an external baseline
-- Fixes outside the diff

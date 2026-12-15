@@ -3,8 +3,8 @@
 A self-hosted AI agent that learns your team's codebase, reviews every pull
 request with that knowledge, and proposes tested fixes.
 
-> **Status: planning.** The specs and roadmap are written. No feature is
-> implemented yet, and no Docker image is published yet.
+> **Status: planning.** The specs, roadmap and plan are written. No feature
+> is implemented yet, and no Docker image is published yet.
 
 ## RAG: a knowledge base of your codebase
 
@@ -72,4 +72,5 @@ go to Langfuse if you enable tracing.
 ## Docs
 
 - [Specs](docs/specs.md): scope, architecture, evaluation, security, risks
-- [Roadmap](docs/roadmap.md): milestones and what "done" means for each
+- [Roadmap](docs/roadmap.md): milestones, decision points and what comes later
+- [Implementation plan](docs/plan.md): components, steps and checkpoints
