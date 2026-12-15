@@ -69,6 +69,18 @@ You bring your own LLM key. Building the knowledge base sends source files to th
 LLM provider you choose, and a review sends the diff and related code. Both also
 go to Langfuse if you enable tracing.
 
+## Development
+
+Requires [uv](https://docs.astral.sh/uv/). It installs the pinned Python version
+if it is missing.
+
+```bash
+uv sync                  # create .venv and install dependencies
+uv run ruff check .      # lint
+uv run ruff format .     # format
+uv run pytest            # test
+```
+
 ## Docs
 
 - [Specs](docs/specs.md): scope, architecture, evaluation, security, risks
