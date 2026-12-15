@@ -316,8 +316,8 @@ role:
 ### 6.1 Dataset
 
 About 40 known bugs, 20 in Python and 20 in Swift, plus 10 clean pull requests.
-`home-assistant/iOS` is the Swift test repository. The Python repository is
-chosen in M2.
+`home-assistant/iOS` is the Swift test repository and `celery/celery` the Python
+one. The [notes](notes.md#2-chunking) explain the choice.
 
 1. Find merged bug fixes and trace the change that introduced each bug.
 2. Recreate that original change as a pull request. If it cannot be traced,
@@ -396,4 +396,3 @@ Fix success is measured on Python only, because building the iOS app is slow.
 - Which model writes good summaries at a low cost?
 - Which embedding model fits code and a small server?
 - Which LLM is the default?
-- Which Python repository is used for evaluation?
