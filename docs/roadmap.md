@@ -1,8 +1,8 @@
 # Roadmap
 
 Milestones are in build order, and each one ends in something that can be shown.
-The dataset and baseline come before the bot, so that design decisions are
-based on measurements. See [specs](specs.md) for the details.
+Evaluation comes before the server, so that decisions are based on measurements.
+See [specs](specs.md) for the details.
 
 ## M0: Project setup
 
@@ -11,54 +11,64 @@ based on measurements. See [specs](specs.md) for the details.
 
 ## M1: Index and search
 
-- [ ] Parse Swift and chunk by symbol
-- [ ] Store dense and BM25 vectors in Qdrant
+- [ ] Trial: check symbol and call extraction on sample Python and Swift files
+- [ ] Language adapters for Python and Swift
+- [ ] Chunks and embeddings with a content-hash cache
+- [ ] Hybrid search in Qdrant
 - [ ] CLI commands `index` and `search`
-- [ ] Incremental re-indexing
 - [ ] Tests and lint in GitHub Actions
 
-**Done when:** `home-assistant/iOS` can be indexed at a given commit, and a
-search returns relevant symbols with file and line.
+**Done when:** a search in a Python and a Swift repository returns relevant
+symbols with file and line.
 
 ## M2: Dataset and baseline
 
-- [ ] Collect and filter bug-fix pull requests
-- [ ] Build reversed pull requests with labels
-- [ ] Split into development and test sets
-- [ ] Minimal review step with structured findings
-- [ ] Evaluation runner with response caching and Langfuse tracing
-- [ ] Results for variants A (diff only), B (dense) and C (dense + BM25)
+- [ ] Build five cases and decide the final dataset size
+- [ ] Complete and review the dataset
+- [ ] Minimal review graph with structured findings and verification
+- [ ] Evaluation runner with caching and Langfuse tracing
+- [ ] Results for variants A (diff only) and B (hybrid search)
 
-**Done when:** one command reproduces the baseline results on the development
-set.
+**Done when:** one command reproduces the baseline on the development set.
 
-## M3: Graph retrieval and experiment
+## M3: Code graph and agentic retrieval
 
-- [ ] Build the code graph and check edge accuracy on a sample
-- [ ] Expand from changed symbols through the graph
-- [ ] Add the reranker
-- [ ] Results for variants D and E
+- [ ] Build the graph and check 50 edges per language
+- [ ] Results for variant C (hybrid search + graph)
+- [ ] Bounded agentic retrieval and results for variant D
 - [ ] Final run on the test set, with error analysis
 
-**Done when:** the hypothesis is supported or rejected with numbers.
+**Done when:** the research question is answered with numbers.
 
-## M4: Review bot
+## M4: Server and review bot
 
-- [ ] LangGraph pipeline with the verify step
-- [ ] Dry-run mode
-- [ ] Line comments on pull requests in the fork
-- [ ] FastAPI service that reacts to pull request events
+- [ ] FastAPI server, Redis queue and worker
+- [ ] GitHub App with signature checks and duplicate handling
+- [ ] Line comments, with dry-run as the default
+- [ ] Budgets, timeouts and clear failure messages
+- [ ] Docker Compose setup
 
-**Done when:** opening a pull request in the fork produces useful line comments
-without manual steps.
+**Done when:** opening a pull request in a test repository produces useful
+comments without manual steps.
 
-## M5: MCP, delivery and report
+## M5: Autofix
 
-- [ ] MCP server with `search_code`, `find_references` and `review_diff`
-- [ ] Docker Compose setup for the full stack
-- [ ] Small evaluation run in CI to catch regressions
-- [ ] Hosted demo
-- [ ] Experiment report and demo recording
+- [ ] Patch generation with scope, size and syntax checks
+- [ ] Fix branch, CI result and up to three attempts
+- [ ] `/agent apply` with permission and commit checks
+- [ ] Fix success rate on Python cases
+
+**Done when:** a fix that passed CI can be applied to a pull request with one
+comment.
+
+## M6: LLMOps, MCP and release
+
+- [ ] Evaluation gate in CI
+- [ ] Prompt injection test set
+- [ ] Feedback from reactions and applied fixes
+- [ ] MCP server with `search_code` and `find_references`
+- [ ] Deployed demo on a small server
+- [ ] Report and demo recording
 
 **Done when:** a new user can run the project from the README, and the report is
 published.
@@ -67,16 +77,19 @@ published.
 
 Cut in this order:
 
-1. Hosted demo (keep Docker Compose and the recording)
-2. Automatic trigger (run reviews from the CLI)
-3. Incremental re-indexing
+1. Deployed demo (keep Docker Compose and the recording)
+2. Feedback loop
+3. Autofix retries (keep a single attempt)
+4. Autofix
 
-Do not cut the dataset, the baseline or the graph comparison. They are the point
-of the project.
+Do not cut the dataset, the baseline or the comparison of variants. They are the
+point of the project.
 
 ## Later
 
-- More languages
-- Learning team conventions from past review comments
-- Agentic, multi-step retrieval as another variant
-- Concurrency and memory review for Swift
+- Reranker, possibly fine-tuned on the collected feedback
+- Links between files that often change together in git history
+- Review of the result after merging with the base branch
+- Full support for TypeScript and other languages
+- Comparison with PR-Agent as an external baseline
+- Fixes outside the diff

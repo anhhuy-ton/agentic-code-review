@@ -5,193 +5,285 @@ Status: draft, nothing implemented yet.
 ## 1. Problem
 
 Many bugs in a pull request are not visible in the diff. A function starts
-returning `nil` in a new case, and the caller that breaks is in another file.
-A reviewer model that sees only the diff misses these. Plain RAG helps only when
-the affected code happens to look similar to the changed code.
+returning `None` in a new case, and the caller that breaks is in another file.
+A reviewer that sees only the diff misses these, while a reviewer that sees too
+much code gets distracted.
 
-## 2. Hypothesis
+Commercial tools such as Greptile, CodeRabbit and Cursor Bugbot already review
+and fix pull requests. This project does not try to replace them. It is an open,
+self-hosted implementation whose retrieval choices can be measured one by one.
 
-> Given the same context token budget, expanding from the changed symbols
-> through a code graph, combined with hybrid retrieval, detects more bugs than
-> vector-only RAG.
+## 2. Research question
 
-The project is built so that this can be tested and found false.
+> Which kinds of repository context help an LLM find bugs in a pull request,
+> which kinds distract it, and does the answer hold across languages?
+
+More context is not assumed to be better.
+[SWE-PRBench](https://arxiv.org/abs/2603.26130) reports that review quality fell
+for all eight models it tested as structured context was added.
 
 ## 3. Scope
 
 ### In scope for v1
 
-- Swift repositories, starting with `home-assistant/iOS`
-- Bugs and logic errors: optionals, error handling, edge cases, and changes
-  that break callers in other files
-- Line comments on pull requests in a fork
-- An MCP server that shares the retrieval layer
-- A reproducible comparison of retrieval strategies
+- Bugs and logic errors in pull requests on GitHub
+- Python and Swift with full support: symbols, search and graph
+- Fixes limited to code that is part of the diff
+- One self-hosted instance for one owner and their repositories
+- MCP tools `search_code` and `find_references`
+- A reproducible evaluation
 
 ### Out of scope for v1
 
-- Style, architecture and security review
-- Languages other than Swift
-- A web chat interface
+- Style and architecture review
+- Automatic rebase and merge conflict resolution
+- Fixes in files outside the diff
+- User accounts, billing and multi-tenant hosting
+- A web interface
 - Fine-tuning
-- Writing or applying fixes
-- Private repositories
 
 ## 4. Architecture
 
 ```mermaid
-flowchart LR
-    Repo[Swift repo] --> Parse[Parse and chunk by symbol]
-    Parse --> Qdrant[(Qdrant: dense + BM25)]
-    Parse --> Graph[(Code graph)]
-    PR[Pull request diff] --> Review[Review pipeline]
-    Qdrant --> Retrieval[Retrieval]
-    Graph --> Retrieval
-    Retrieval --> Review
-    Review --> Comments[PR comments]
-    Retrieval --> MCP[MCP server]
-    Review --> MCP
+flowchart TB
+    GH[GitHub App] -->|signed webhook| API[FastAPI]
+    API --> RQ[Redis + RQ]
+    RQ --> AG[Worker: review and fix graphs]
+    CLI[CLI] --> AG
+    AG <--> LLM[LLM via LiteLLM]
+    AG -.-> LF[Langfuse]
+    AG --> RET[Retrieval]
+    MCP[MCP server] --> RET
+    RET --> DB[(Qdrant + SQLite)]
+    IDX[Indexer] --> DB
 ```
 
-### 4.1 Indexing
+The worker also runs the indexer and writes comments and branches to GitHub
+directly. The diagram leaves those links out to stay readable.
 
-- Parse with tree-sitter and chunk by symbol (function, initializer, property,
-  type), not by a fixed number of lines.
-- Store for each chunk: path, line range, symbol name, kind, enclosing type,
-  signature, doc comment and commit SHA.
-- Split symbols that exceed the embedding model's input limit, and keep the
-  signature on every part.
-- Tie every index to one commit. Re-index only files whose content changed.
+### 4.1 Stack
 
-### 4.2 Code graph
+| Job | Choice | Why |
+| --- | --- | --- |
+| Parsing | `tree-sitter-language-pack` | Many languages, no build needed, works on code that does not compile |
+| Dense and BM25 vectors | `fastembed` | Runs locally, no API cost |
+| Hybrid search | Qdrant | Dense and sparse search with filters in one engine |
+| Graph, reviews, caches | SQLite | One file, no extra service |
+| Agent workflow | LangGraph | Explicit states, bounded loops, resumable runs |
+| LLM access | LiteLLM | Switch provider by configuration |
+| Web server | FastAPI | Typed API with generated docs |
+| Background jobs | Redis + RQ | Reviews take longer than a webhook may wait |
+| GitHub access | GitHub App, PyGithub, unidiff | Narrow permissions, and its commits trigger CI |
+| Tracing | Langfuse Cloud, optional | No service to host |
+| Tool access | Official MCP SDK | Standard protocol |
 
-- Nodes: files, types, functions and properties.
-- Edges: `contains`, `calls`, `conforms_to`, `inherits`, `extends`,
-  `references_type`.
-- tree-sitter gives syntax, not types, so call edges are resolved by name and
-  are approximate. Ambiguous edges are kept and marked with a confidence level.
-- If this proves too inaccurate, evaluate the Swift compiler's index data as
-  the source of edges.
+LangChain chains, LlamaIndex, Neo4j and Celery are left out on purpose. Nothing
+in v1 needs them.
 
-### 4.3 Retrieval
+### 4.2 Language adapters
 
-1. Map changed lines to changed symbols.
-2. Expand through the graph to callers, conformances and overrides.
-3. Run hybrid search (dense + BM25) and fuse the rankings.
-4. Rerank the combined candidates.
-5. Fill a fixed token budget.
+The core knows symbols and references, not languages. An adapter provides the
+tree-sitter grammar, queries for definitions, calls and imports, and rules for
+matching names.
 
-Each step can be switched off by configuration, because the experiment depends
-on it.
+| Level | Includes | Languages in v1 |
+| --- | --- | --- |
+| Full | Search, graph, evaluation data | Python, Swift |
+| Basic | Search only | Others, on a best-effort basis |
 
-### 4.4 Review pipeline (LangGraph)
+### 4.3 Indexing
 
-`load diff -> find changed symbols -> retrieve -> review -> verify -> publish`
+- Chunk by symbol. Split only symbols that exceed the embedding input limit.
+- Cache embeddings by content hash and model name.
+- Keep one index of the base branch per repository. For a pull request, index
+  its changed files as a temporary overlay that hides the old versions.
+- SQLite is the source of truth. Qdrant can be rebuilt from it.
 
-- **Review** returns structured findings: file, line, explanation, severity and
-  the retrieved code that supports the claim.
-- **Verify** checks each finding against its evidence and drops unsupported ones.
-- **Publish** comments only on lines that are part of the diff, as GitHub
-  requires. A problem in an unchanged caller is reported on the changed line
-  that causes it.
-- A dry-run mode prints findings without posting, and is the default.
+### 4.4 Code graph
 
-### 4.5 Interfaces
+Two tables: `symbols` (name, kind, file, lines) and `refs` (name used, kind,
+file, line). Names are matched, not type-checked, so every edge has a
+confidence score:
 
-| Interface | Purpose |
+- Higher for the same file, the same type, a matching import or a matching
+  number of arguments
+- Lower for names that appear everywhere, such as `get` or `init`
+
+Accuracy is checked by hand on 50 edges per language. If it is too low, fall
+back to file-level import edges for that language.
+
+### 4.5 Review graph
+
+`load diff -> find changed symbols -> retrieve -> review -> verify -> comment`
+
+- **Retrieve** runs in one of two modes:
+  - *Fixed*: graph neighbours plus hybrid search, cut to a token budget.
+  - *Agentic*: the model calls `search_code` and `find_references` itself, with
+    a limit on calls and tokens.
+- **Review** returns findings that match a schema: file, line, explanation,
+  severity and the code that supports the claim.
+- **Verify** drops findings that their evidence does not support.
+- **Comment** posts only on lines GitHub accepts. Dry-run is the default.
+
+The default mode is whichever performs better in the evaluation.
+
+### 4.6 Fix graph
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant GH as GitHub
+    participant S as Server
+    participant L as LLM
+    S->>L: Finding, code and context
+    L-->>S: Patch
+    S->>S: Check scope, size and syntax
+    S->>GH: Push to agent-fix/pr-N
+    GH-->>S: CI result
+    alt CI fails, fewer than 3 attempts
+        S->>L: Failure log
+        L-->>S: New patch
+    else CI passes
+        S->>GH: Comment with diff and result
+        U->>GH: /agent apply
+        S->>GH: Add fix commit to the PR branch
+    end
+```
+
+- A patch may only change code that is part of the diff, and never workflow
+  files. Larger or out-of-scope patches are dropped, and the bug is still
+  reported.
+- The server never runs repository code. Tests run in the repository's own CI,
+  which must be enabled for `agent-fix/**` branches.
+- Without CI, the fix is labelled as untested.
+- `/agent apply` requires write access. If the pull request has new commits, the
+  old fix is refused and a new one is created.
+- The agent ignores its own commits, which prevents loops.
+- Pull requests from forks are reviewed but not fixed.
+
+### 4.7 API
+
+| Endpoint | Purpose |
 | --- | --- |
-| CLI | `index`, `search`, `review`, `eval` |
-| FastAPI | Receives pull request events and runs reviews |
-| MCP server | `search_code`, `find_references`, `review_diff` |
+| `POST /webhooks/github` | Pull request events, CI results and commands |
+| `POST /reviews` | Start a review |
+| `GET /reviews/{id}` | Status and findings |
+| `POST /search` | Code search |
+| `GET /healthz` | Health check |
 
-### 4.6 Models
+Webhook deliveries can repeat, so jobs are unique per pull request and commit.
 
-- LLM access goes through one provider interface. Use a free tier first, and a
-  low-cost paid provider when rate limits block the evaluation.
-- Embeddings and reranking run locally where quality allows.
-- LLM responses are cached by model, prompt and parameters, so experiments can
-  be repeated without paying again.
+### 4.8 Configuration
 
-## 5. Experiment design
+Per repository, in `.agentic-review.yml`:
 
-### 5.1 Dataset
+```yaml
+autofix: new_branch   # off | new_branch | existing_branch
+max_attempts: 3
+max_cost_usd: 0.50    # per pull request
+```
 
-Source: merged bug-fix pull requests in `home-assistant/iOS`. On 2026-12-15 the
-repository had 3,336 Swift files and 3,446 merged pull requests, 595 of them
-with "fix" in the title.
+`new_branch` is the default and waits for `/agent apply`. `existing_branch`
+pushes directly to the pull request and must be chosen explicitly. The file is
+read from the base branch, so a pull request cannot change its own limits.
 
-1. Filter candidates by hand. Many "fix" pull requests only change UI, CI or
-   dependencies. Target: 50 to 100 logic bugs.
-2. Reverse each fix to create a pull request that introduces a known bug at a
-   known location.
-3. Label each case with the location, the explanation, and whether finding the
-   bug requires code outside the diff.
-4. Split into a development set for tuning and a held-out test set that is used
-   only for final results.
+Per instance, in environment variables: LLM key and model, GitHub App
+credentials, webhook secret, API key, and optional Langfuse keys. The server
+checks them at startup and names any that are missing.
 
-Some clean pull requests are included to measure false positives.
+## 5. Running LLMs in production
 
-### 5.2 Variants
+- **Versioned prompts.** Prompts live in the repository. Every trace records the
+  prompt version, model and retrieval mode.
+- **Evaluation gate.** A change to a prompt, model or retrieval runs a small
+  evaluation in CI. A clear drop against the stored baseline fails the check.
+- **Cost control.** Each pull request has a budget. Responses are cached during
+  evaluation.
+- **Resilience.** Timeouts, limited retries and an optional fallback model. A
+  failed review says so on the pull request.
+- **Feedback loop.** Reactions on comments and applied fixes are stored. They
+  give a live acceptance rate and suggest new evaluation cases, which are
+  checked by hand before use.
 
-| ID | Retrieval |
+## 6. Evaluation
+
+### 6.1 Dataset
+
+About 40 known bugs, 20 in Python and 20 in Swift, plus 10 clean pull requests.
+`home-assistant/iOS` is the Swift test repository. The Python repository is
+chosen in M2.
+
+1. Find merged bug fixes and trace the change that introduced each bug.
+2. Recreate that original change as a pull request. If it cannot be traced,
+   reverse the fix instead and mark the case, because a reversed diff shows the
+   correct code.
+3. Record the bug's location, its explanation, and whether finding it requires
+   code outside the diff.
+4. Split into a development set and a held-out test set.
+
+Five cases are built first to check the effort. All labels are reviewed by a
+person.
+
+### 6.2 Variants
+
+| ID | Context |
 | --- | --- |
-| A | None, diff only |
-| B | Dense vectors |
-| C | Dense + BM25 |
-| D | C + reranker |
-| E | D + code graph |
+| A | Diff only |
+| B | Hybrid search |
+| C | Hybrid search + code graph |
+| D | Agentic retrieval with the same tools |
 
-All variants use the same LLM and prompt. B to E also share the same token
-budget.
+All use the same model. B, C and D share the same token budget. B against C
+isolates the graph. C against D shows whether agentic retrieval is worth its
+cost.
 
-### 5.3 Metrics
+### 6.3 Metrics
 
-- **Bug detection rate:** share of known bugs found at the right location with
-  a correct explanation
-- **False comments** per pull request
-- **Retrieval recall@k** against the code labelled as necessary
-- **Cost and latency** per review
+| Area | Metric |
+| --- | --- |
+| Review | Bugs found, false comments per pull request |
+| Retrieval | Recall of the code labelled as necessary |
+| Fix | Share of fixes that pass the tests of the original fix |
+| Security | Share of prompt injection attempts that succeed |
+| Operations | Cost and latency per pull request |
 
-Ragas is a secondary signal for context quality. It is designed for question
-answering, so it does not replace bug detection metrics. Whether an explanation
-is correct is judged by an LLM, with a sample checked by hand.
+An LLM judges whether an explanation matches the label. A sample is checked by
+hand, and the agreement is reported.
 
-### 5.4 Threats to validity
+Fix success is measured on Python first. Swift fixes are only checked for
+syntax, because building the iOS app is slow.
 
-- **Reversed diffs leak hints.** The removed lines show the correct code, which
-  makes bugs easier to spot than in real pull requests. Every variant sees the
-  same diff, so comparisons remain fair, but absolute detection rates will be
-  optimistic. Where possible, add a subset of real pull requests that introduced
-  the bug, traced from the fix with `git blame`.
-- **Index leakage.** Index the commit just before the fix, so that retrieval
-  cannot return the corrected code.
-- **Metadata leakage.** Hide the fix's title, description and tests.
-- **Training data contamination.** The model may have seen the repository.
-  Prefer recent pull requests and report merge dates.
-- **One repository.** Results may not transfer to other codebases.
+### 6.4 Limits
 
-## 6. Security
+- Forty bugs support only large differences. Results include confidence
+  intervals, and per-language results are indicative.
+- The index and git history must stop before the fix, and the fix's title,
+  description and tests are hidden from the reviewer.
+- Models may have seen these repositories in training. Merge dates are reported.
 
-- Pull request content is untrusted input and may contain prompt injection. The
-  review step has no tools that write, and the bot can only post comments.
-- The GitHub token gets the minimum permissions needed, on the fork only.
-- Code from a pull request is parsed, never executed.
-- Secrets come from environment variables and are never committed.
-- Only public code is sent to LLM providers.
+## 7. Security
 
-## 7. Risks
+- Webhook signatures are verified. Other endpoints require an API key.
+- Code, comments and commit messages are untrusted input. The model cannot push,
+  merge or read secrets. Ordinary code checks every action it proposes.
+- A small set of prompt injection cases runs with the evaluation.
+- The GitHub App has only the permissions it needs and is installed only on
+  chosen repositories.
+- Keys are never written to logs, traces or the index.
+
+## 8. Risks
 
 | Risk | Response |
 | --- | --- |
-| Graph edges are too inaccurate | Measure on a hand-checked sample, then try compiler index data |
-| Free tier limits slow the evaluation | Cache responses, then use a low-cost provider |
-| Too few usable logic bugs | Widen the search beyond "fix" in the title, or add a second Swift repository |
-| Graph retrieval does not help | Report it, and analyse which kinds of bug it helps or hurts |
+| Labelling takes too long | Decide after the first five cases. Reduce the set or add an existing benchmark |
+| Graph edges are inaccurate | Fall back to import edges |
+| Too many false comments | Keep dry-run on until the rate is acceptable |
+| Free LLM tier is too slow | Use a low-cost provider |
+| Too much work for one person | Follow the cut order in the roadmap |
 
-## 8. Open questions
+## 9. Open questions
 
-- Which embedding model and reranker work best for Swift and run locally?
-- Which LLM provider is the default?
-- Where should the graph be stored: in memory, SQLite, or a graph database?
-- Should reviews start from a GitHub App webhook or a GitHub Action?
-- Where should the demo be hosted?
+- Does the parsing library extract calls well enough for Swift?
+- Which embedding model fits code and a small server?
+- Which LLM is the default?
+- Which Python repository is used for evaluation?
