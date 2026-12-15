@@ -27,10 +27,11 @@ for all eight models it tested as structured context was added.
 ### In scope for v1
 
 - Bugs and logic errors in pull requests on GitHub
-- Python and Swift with full support: symbols, search and graph
+- Any language for search and review. Python and Swift are the evaluated ones
+- A knowledge base of the repository: code, summaries, docs and history
 - Fixes limited to code that is part of the diff
 - One self-hosted instance for one owner and their repositories
-- MCP tools `search_code` and `find_references`
+- MCP tools `search_code`, `grep` and `read_file`
 - A reproducible evaluation
 
 ### Out of scope for v1
@@ -65,10 +66,10 @@ directly. The diagram leaves those links out to stay readable.
 
 | Job | Choice | Why |
 | --- | --- | --- |
-| Parsing | `tree-sitter-language-pack` | Many languages, no build needed, works on code that does not compile |
+| Exact search | ripgrep | Finds usages in any language, no index needed |
 | Dense and BM25 vectors | `fastembed` | Runs locally, no API cost |
 | Hybrid search | Qdrant | Dense and sparse search with filters in one engine |
-| Graph, reviews, caches | SQLite | One file, no extra service |
+| Summaries, reviews, caches | SQLite | One file, no extra service |
 | Agent workflow | LangGraph | Explicit states, bounded loops, resumable runs |
 | LLM access | LiteLLM | Switch provider by configuration |
 | Web server | FastAPI | Typed API with generated docs |
@@ -78,48 +79,57 @@ directly. The diagram leaves those links out to stay readable.
 | Tool access | Official MCP SDK | Standard protocol |
 
 LangChain chains, LlamaIndex, Neo4j and Celery are left out on purpose. Nothing
-in v1 needs them.
+in v1 needs them. Syntax-aware parsing with tree-sitter is added only if error
+analysis shows that plain text chunks cause missed bugs.
 
-### 4.2 Language adapters
+### 4.2 Knowledge base
 
-The core knows symbols and references, not languages. An adapter provides the
-tree-sitter grammar, queries for definitions, calls and imports, and rules for
-matching names.
+The knowledge base describes the repository at several levels, so that a search
+can match what code is for and not only what it says.
 
-| Level | Includes | Languages in v1 |
+| Layer | Content | Made by |
 | --- | --- | --- |
-| Full | Search, graph, evaluation data | Python, Swift |
-| Basic | Search only | Others, on a best-effort basis |
+| Code | Chunks of about 60 lines with 10 lines of overlap | Text splitting |
+| File summary | Purpose, main functions, what it depends on | LLM |
+| Module overview | Role of a folder and how its files work together | LLM, from file summaries |
+| Docs | README, guides, architecture notes | Text splitting |
+| History | Messages of merged changes and the files they touched | Git |
 
-### 4.3 Indexing
+- Each code chunk is embedded together with its path and file summary. This
+  gives a chunk context that plain text splitting loses.
+- Every entry stores its layer, path, line range and source commit, so results
+  can be filtered and cited.
+- Summaries help find code. They are never evidence for a finding, because an
+  LLM wrote them. The review must cite real code.
 
-- Chunk by symbol. Split only symbols that exceed the embedding input limit.
-- Cache embeddings by content hash and model name.
+### 4.3 Building and updating
+
+- Embeddings and summaries are cached by content hash, model and prompt version.
+  Only changed files are processed again.
+- Source files are summarised first. Generated files, assets and vendored code
+  are skipped.
+- A repository works without summaries. They can be added gradually when a free
+  LLM tier limits the rate.
 - Keep one index of the base branch per repository. For a pull request, index
   its changed files as a temporary overlay that hides the old versions.
 - SQLite is the source of truth. Qdrant can be rebuilt from it.
 
-### 4.4 Code graph
+### 4.4 Retrieval
 
-Two tables: `symbols` (name, kind, file, lines) and `refs` (name used, kind,
-file, line). Names are matched, not type-checked, so every edge has a
-confidence score:
-
-- Higher for the same file, the same type, a matching import or a matching
-  number of arguments
-- Lower for names that appear everywhere, such as `get` or `init`
-
-Accuracy is checked by hand on 50 edges per language. If it is too low, fall
-back to file-level import edges for that language.
+1. Take the names that appear on the changed lines.
+2. Use ripgrep to find where they are used. Limit the results for common names.
+3. Run hybrid search over the knowledge base.
+4. Merge the results, replace summaries with the code they point to, and cut to
+   the token budget. The module overview may stay as short background.
 
 ### 4.5 Review graph
 
-`load diff -> find changed symbols -> retrieve -> review -> verify -> comment`
+`load diff -> find changed names -> retrieve -> review -> verify -> comment`
 
 - **Retrieve** runs in one of two modes:
-  - *Fixed*: graph neighbours plus hybrid search, cut to a token budget.
-  - *Agentic*: the model calls `search_code` and `find_references` itself, with
-    a limit on calls and tokens.
+  - *Fixed*: the steps in 4.4.
+  - *Agentic*: the model calls `search_code`, `grep` and `read_file` itself,
+    with a limit on calls and tokens.
 - **Review** returns findings that match a schema: file, line, explanation,
   severity and the code that supports the claim.
 - **Verify** drops findings that their evidence does not support.
@@ -150,6 +160,8 @@ sequenceDiagram
     end
 ```
 
+- The syntax check uses the language's own parser where one is available, such
+  as Python's `ast`. Otherwise CI is the only check.
 - A patch may only change code that is part of the diff, and never workflow
   files. Larger or out-of-scope patches are dropped, and the bug is still
   reported.
@@ -229,13 +241,14 @@ person.
 | ID | Context |
 | --- | --- |
 | A | Diff only |
-| B | Hybrid search |
-| C | Hybrid search + code graph |
-| D | Agentic retrieval with the same tools |
+| B | Hybrid search over code and docs |
+| C | B + usages found with ripgrep |
+| D | C + knowledge base summaries and history |
+| E | Agentic retrieval with the same tools and data as D |
 
-All use the same model. B, C and D share the same token budget. B against C
-isolates the graph. C against D shows whether agentic retrieval is worth its
-cost.
+All use the same model. B to E share the same token budget. Each of B, C and D
+adds one thing, so its effect can be seen on its own. D against E shows whether
+agentic retrieval is worth its cost.
 
 ### 6.3 Metrics
 
@@ -250,14 +263,13 @@ cost.
 An LLM judges whether an explanation matches the label. A sample is checked by
 hand, and the agreement is reported.
 
-Fix success is measured on Python first. Swift fixes are only checked for
-syntax, because building the iOS app is slow.
+Fix success is measured on Python only, because building the iOS app is slow.
 
 ### 6.4 Limits
 
 - Forty bugs support only large differences. Results include confidence
   intervals, and per-language results are indicative.
-- The index and git history must stop before the fix, and the fix's title,
+- The index, summaries and git history must stop before the fix, and the fix's title,
   description and tests are hidden from the reviewer.
 - Models may have seen these repositories in training. Merge dates are reported.
 
@@ -276,14 +288,15 @@ syntax, because building the iOS app is slow.
 | Risk | Response |
 | --- | --- |
 | Labelling takes too long | Decide after the first five cases. Reduce the set or add an existing benchmark |
-| Graph edges are inaccurate | Fall back to import edges |
+| Summaries are wrong or stale | Tie them to a content hash, and never use them as evidence |
+| Summaries cost too much | Start with the most used folders, and measure the cost per repository |
 | Too many false comments | Keep dry-run on until the rate is acceptable |
 | Free LLM tier is too slow | Use a low-cost provider |
 | Too much work for one person | Follow the cut order in the roadmap |
 
 ## 9. Open questions
 
-- Does the parsing library extract calls well enough for Swift?
+- Which model writes good summaries at a low cost?
 - Which embedding model fits code and a small server?
 - Which LLM is the default?
 - Which Python repository is used for evaluation?

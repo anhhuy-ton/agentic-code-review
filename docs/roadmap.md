@@ -11,15 +11,15 @@ See [specs](specs.md) for the details.
 
 ## M1: Index and search
 
-- [ ] Trial: check symbol and call extraction on sample Python and Swift files
-- [ ] Language adapters for Python and Swift
-- [ ] Chunks and embeddings with a content-hash cache
+- [ ] Split code and docs into overlapping text chunks
+- [ ] Embeddings with a content-hash cache
 - [ ] Hybrid search in Qdrant
+- [ ] Usage search with ripgrep
 - [ ] CLI commands `index` and `search`
 - [ ] Tests and lint in GitHub Actions
 
-**Done when:** a search in a Python and a Swift repository returns relevant
-symbols with file and line.
+**Done when:** a search in a Python and a Swift repository returns relevant code
+with file and line.
 
 ## M2: Dataset and baseline
 
@@ -27,15 +27,16 @@ symbols with file and line.
 - [ ] Complete and review the dataset
 - [ ] Minimal review graph with structured findings and verification
 - [ ] Evaluation runner with caching and Langfuse tracing
-- [ ] Results for variants A (diff only) and B (hybrid search)
+- [ ] Results for variants A (diff only), B (hybrid search) and C (+ usages)
 
 **Done when:** one command reproduces the baseline on the development set.
 
-## M3: Code graph and agentic retrieval
+## M3: Knowledge base and agentic retrieval
 
-- [ ] Build the graph and check 50 edges per language
-- [ ] Results for variant C (hybrid search + graph)
-- [ ] Bounded agentic retrieval and results for variant D
+- [ ] File summaries and module overviews, updated only for changed files
+- [ ] Git history as a searchable layer
+- [ ] Results for variant D (+ knowledge base), including its build cost
+- [ ] Bounded agentic retrieval and results for variant E
 - [ ] Final run on the test set, with error analysis
 
 **Done when:** the research question is answered with numbers.
@@ -66,7 +67,7 @@ comment.
 - [ ] Evaluation gate in CI
 - [ ] Prompt injection test set
 - [ ] Feedback from reactions and applied fixes
-- [ ] MCP server with `search_code` and `find_references`
+- [ ] MCP server with `search_code`, `grep` and `read_file`
 - [ ] Deployed demo on a small server
 - [ ] Report and demo recording
 
@@ -88,8 +89,9 @@ point of the project.
 ## Later
 
 - Reranker, possibly fine-tuned on the collected feedback
-- Links between files that often change together in git history
+- Syntax-aware chunks and a code graph with tree-sitter, if error analysis shows
+  a need
 - Review of the result after merging with the base branch
-- Full support for TypeScript and other languages
+- Evaluation data for TypeScript and other languages
 - Comparison with PR-Agent as an external baseline
 - Fixes outside the diff
