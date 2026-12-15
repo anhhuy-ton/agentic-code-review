@@ -13,6 +13,8 @@ See [specs](specs.md) for the details.
 
 - [ ] Split code and docs into overlapping text chunks
 - [ ] Embeddings with a content-hash cache
+- [ ] Updates by comparing file hashes: added, modified, deleted and renamed
+- [ ] Test that step-by-step updates match an index built from scratch
 - [ ] Hybrid search in Qdrant
 - [ ] Usage search with ripgrep
 - [ ] CLI commands `index` and `search`
@@ -45,6 +47,9 @@ with file and line.
 
 - [ ] FastAPI server, Redis queue and worker
 - [ ] GitHub App with signature checks and duplicate handling
+- [ ] Knowledge base update on pushes to the default branch, and a check before
+  each review
+- [ ] Temporary overlay for the files a pull request changes
 - [ ] Line comments, with dry-run as the default
 - [ ] Budgets, timeouts and clear failure messages
 - [ ] Docker Compose setup

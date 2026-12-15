@@ -102,17 +102,69 @@ can match what code is for and not only what it says.
 - Summaries help find code. They are never evidence for a finding, because an
   LLM wrote them. The review must cite real code.
 
-### 4.3 Building and updating
+### 4.3 Keeping the knowledge base current
 
-- Embeddings and summaries are cached by content hash, model and prompt version.
-  Only changed files are processed again.
-- Source files are summarised first. Generated files, assets and vendored code
-  are skipped.
-- A repository works without summaries. They can be added gradually when a free
-  LLM tier limits the rate.
-- Keep one index of the base branch per repository. For a pull request, index
-  its changed files as a temporary overlay that hides the old versions.
+The knowledge base follows the default branch. It records the commit it
+represents, called the *indexed commit*.
+
+**When it updates**
+
+- A push to the default branch, including a merged pull request, queues an
+  update. Several pushes in a row become one update to the latest commit.
+- Before each review, the indexed commit is compared with the default branch. If
+  it is behind, the update runs first. This also covers missed webhooks.
+- The CLI command `index` runs the same update by hand.
+
+**How changes are found**
+
+Git already stores a content hash for every file. The update compares the hashes
+at the new commit with those in SQLite. Unlike following individual commits, this
+also works after a force push or a missed event.
+
+| Change on the default branch | Action |
+| --- | --- |
+| File added | Split, embed and summarise |
+| File modified | Replace its chunks, then its summary |
+| File deleted | Remove its chunks and summary |
+| File renamed | Reuse the summary, embed again because the path is part of the text |
+| Files changed in a module | Mark its overview as outdated and refresh it at most once a day |
+| New merged commits | Add to the history layer. Rebuild that layer after a force push |
+
+**How reviews avoid old data**
+
+- SQLite holds the current hash of every file. A search result whose hash does
+  not match is dropped, so old code never reaches the model, even in the middle
+  of an update.
+- The indexed commit moves forward only after all code changes are stored. A
+  failed update can be repeated safely.
+- Code is updated first and summaries follow. Until a new summary is ready, the
+  file is searchable by its code and path, and the old summary is not used.
+- An outdated module overview is not given to the reviewer.
+
+**Pull requests**
+
+Files that differ between the pull request and the indexed commit are indexed as
+a temporary overlay that hides the default branch versions. The overlay has no
+summaries. It is replaced when the pull request gets new commits and deleted when
+the pull request closes. After a merge, the normal update brings the changes into
+the knowledge base.
+
+**Cost and rebuilds**
+
+- Embeddings and summaries are cached by content, model and prompt version, so
+  unchanged files cost nothing.
+- Generated files, assets and vendored code are skipped. Summaries can be added
+  gradually when a free LLM tier limits the rate.
+- Changing the embedding model builds a new index next to the old one and then
+  switches over.
 - SQLite is the source of truth. Qdrant can be rebuilt from it.
+
+**How this is checked**
+
+- A test applies a series of commits step by step and compares the code index
+  with one built from scratch. They must match.
+- Each review records the indexed commit it used. `GET /index` shows the indexed
+  commit, how far it is behind, and how many summaries are waiting.
 
 ### 4.4 Retrieval
 
@@ -177,10 +229,11 @@ sequenceDiagram
 
 | Endpoint | Purpose |
 | --- | --- |
-| `POST /webhooks/github` | Pull request events, CI results and commands |
+| `POST /webhooks/github` | Pushes, pull request events, CI results and commands |
 | `POST /reviews` | Start a review |
 | `GET /reviews/{id}` | Status and findings |
 | `POST /search` | Code search |
+| `GET /index` | State of the knowledge base |
 | `GET /healthz` | Health check |
 
 Webhook deliveries can repeat, so jobs are unique per pull request and commit.
