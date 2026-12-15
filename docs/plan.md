@@ -42,7 +42,7 @@ the server and the evaluation all call the same code.
 
 ### 1. Project base
 
-- [ ] **Build:** uv project, settings, Typer CLI, Ruff, pytest, GitHub Actions
+- [x] **Build:** uv project, settings, Typer CLI, Ruff, pytest, GitHub Actions
 - **Learn:** typed settings, and failing early with a clear message
 - **Checkpoint:** CI is green, and a missing required key is named at startup
 - **Explain:** why are settings checked at startup and not at first use?
