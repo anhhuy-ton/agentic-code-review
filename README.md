@@ -42,7 +42,7 @@ flowchart LR
 ## Deployment
 
 The project is delivered as one Docker image. Docker Compose starts it together
-with Qdrant and Redis on any machine that runs Docker. One team runs one server:
+with PostgreSQL, Qdrant and Redis on any machine that runs Docker. One team runs one server:
 
 1. Set the keys in `.env`.
 2. Start the services with `docker compose up -d`.
@@ -54,10 +54,10 @@ Team members need no extra account. They keep working in GitHub.
 
 | Area | Tools |
 | --- | --- |
-| RAG | Qdrant, FastEmbed, SQLite, ripgrep |
+| RAG | Qdrant, FastEmbed, PostgreSQL, ripgrep |
 | Agent | LangGraph, LiteLLM, MCP Python SDK |
 | Evaluation and tracing | pytest-based eval runner, Langfuse |
-| Server | FastAPI, Redis, RQ, GitHub App |
+| Server | FastAPI, Celery, Redis, GitHub App |
 | Delivery | Docker, GitHub Actions, GitHub Container Registry |
 
 Search and review work on text, so any language can be used. Python and Swift are

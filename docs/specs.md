@@ -57,14 +57,14 @@ for all eight models it tested as structured context was added.
 ```mermaid
 flowchart TB
     GH[GitHub App] -->|signed webhook| API[FastAPI]
-    API --> RQ[Redis + RQ]
-    RQ --> AG[Worker: review and fix graphs]
+    API --> JOBS[Redis + Celery]
+    JOBS --> AG[Worker: review and fix graphs]
     CLI[CLI] --> AG
     AG <--> LLM[LLM via LiteLLM]
     AG -.-> LF[Langfuse]
     AG --> RET[Retrieval]
     MCP[MCP over HTTP] --> RET
-    RET --> DB[(Qdrant + SQLite)]
+    RET --> DB[(Qdrant + PostgreSQL)]
     IDX[Indexer] --> DB
 ```
 
@@ -82,21 +82,25 @@ directly. The diagram leaves those links out to stay readable.
 | Keyword search | FastEmbed BM25 | Finds exact names that embeddings miss |
 | Hybrid search | Qdrant | Dense and sparse search with filters in one engine |
 | Exact search | ripgrep | Finds usages in any language, no index needed |
-| Summaries, reviews, caches | SQLite | One file, no extra service |
+| Files, summaries, reviews, caches | PostgreSQL, SQLAlchemy, Alembic | Standard for services, safe for several processes, with tracked schema changes |
 | Agent workflow | LangGraph | Explicit states, bounded loops, resumable runs |
 | LLM access | LiteLLM | Switch provider by configuration |
 | Tool access | Official MCP SDK | Standard protocol |
 | Web server | FastAPI | Typed API with generated docs |
-| Background jobs | Redis + RQ | Reviews take longer than a webhook may wait |
+| Background jobs | Celery + Redis | Reviews take longer than a webhook may wait |
 | GitHub access | GitHub App, PyGithub, unidiff | Narrow permissions, and its commits trigger CI |
 | Tracing | Langfuse Cloud, optional | No service to host |
 | Delivery | Docker, GitHub Actions, GitHub Container Registry | One image to host |
+
+Every library is actively maintained and widely used. FastEmbed was preferred over
+sentence-transformers, which is more popular, because it does not need PyTorch and
+keeps the image small.
 
 The embedding model is the starting choice. It is compared with the much smaller
 `bge-small-en-v1.5` before the index format is fixed. The default LLM is chosen
 in M2 from measured quality and cost.
 
-LangChain chains, LlamaIndex, Neo4j and Celery are left out on purpose. Nothing
+LangChain chains, LlamaIndex and Neo4j are left out on purpose. Nothing
 in v1 needs them. Syntax-aware parsing with tree-sitter is added only if error
 analysis shows that plain text chunks cause missed bugs.
 
@@ -136,7 +140,7 @@ represents, called the *indexed commit*.
 **How changes are found**
 
 Git already stores a content hash for every file. The update compares the hashes
-at the new commit with those in SQLite. Unlike following individual commits, this
+at the new commit with those in PostgreSQL. Unlike following individual commits, this
 also works after a force push or a missed event.
 
 | Change on the default branch | Action |
@@ -150,7 +154,7 @@ also works after a force push or a missed event.
 
 **How reviews avoid old data**
 
-- SQLite holds the current hash of every file. A search result whose hash does
+- PostgreSQL holds the current hash of every file. A search result whose hash does
   not match is dropped, so old code never reaches the model, even in the middle
   of an update.
 - The indexed commit moves forward only after all code changes are stored. A
@@ -175,7 +179,7 @@ the knowledge base.
   gradually when a free LLM tier limits the rate.
 - Changing the embedding model builds a new index next to the old one and then
   switches over.
-- SQLite is the source of truth. Qdrant can be rebuilt from it.
+- PostgreSQL is the source of truth. Qdrant can be rebuilt from it.
 
 **How this is checked**
 
@@ -284,12 +288,12 @@ role:
 | `api` | this project | FastAPI and MCP |
 | `worker` | this project | Indexing, reviews and fixes |
 | `redis` | official | Job queue |
+| `postgres` | official | Files, summaries, reviews and caches |
 | `qdrant` | official | Vector search |
 
-- Docker Compose starts all four services. Only `api` is exposed, behind HTTPS.
-- Data lives in volumes: SQLite, Qdrant and the embedding model. Replacing the
+- Docker Compose starts all five services. Only `api` is exposed, behind HTTPS.
+- Data lives in volumes: PostgreSQL, Qdrant and the embedding model. Replacing the
   image keeps the knowledge base.
-- `api` and `worker` share SQLite, so both run on the same machine.
 - The image runs as a non-root user, has a health check and contains no keys.
 - GitHub Actions tests the image, builds it for AMD64 and ARM64, and publishes
   versioned tags to GitHub Container Registry.

@@ -59,12 +59,12 @@ the server and the evaluation all call the same code.
 
 ### 3. Embeddings and storage
 
-- [ ] **Build:** SQLite tables for files, chunks and cache, dense vectors with
-  FastEmbed, a Qdrant collection, and the `index` command
+- [ ] **Build:** Compose file with PostgreSQL and Qdrant for development, tables for
+  files, chunks and cache with SQLAlchemy and Alembic, dense vectors with FastEmbed, a Qdrant collection, and the `index` command
 - **Learn:** embeddings, cosine similarity, and content hashes as cache keys
 - **Checkpoint:** indexing the same commit twice creates no new embeddings, and
-  Qdrant can be rebuilt from SQLite
-- **Explain:** why is SQLite the source of truth and not Qdrant?
+  Qdrant can be rebuilt from PostgreSQL
+- **Explain:** why is PostgreSQL the source of truth and not Qdrant?
 
 ### 4. Hybrid search
 
@@ -189,7 +189,7 @@ the server and the evaluation all call the same code.
 
 ### 14. API and worker
 
-- [ ] **Build:** FastAPI endpoints, Redis queue, RQ worker, API key check
+- [ ] **Build:** FastAPI endpoints, Celery worker with Redis, API key check
 - **Learn:** background jobs, and jobs that must not run twice
 - **Checkpoint:** the request returns at once, the review finishes in the worker,
   and sending the same job twice creates one review
@@ -215,7 +215,7 @@ the server and the evaluation all call the same code.
 
 ### 17. Docker image
 
-- [ ] **Build:** one image with `api` and `worker` roles, Compose file, volumes,
+- [ ] **Build:** one image with `api` and `worker` roles, complete Compose file, volumes,
   health checks, non-root user
 - **Learn:** small images, layers, and data that outlives a container
 - **Checkpoint:** on a clean machine, `docker compose up -d` gives a working
