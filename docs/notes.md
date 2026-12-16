@@ -41,7 +41,9 @@ was measured and what was surprising.
   as a form feed, which would shift the line numbers that reviews cite.
 - Translations are skipped in Xcode projects, except English. This assumes that
   the source language is English.
-- The chunk size stays at 60 lines until component 4 measures recall.
+- LangChain splits files into chunks of up to 2,400 characters, until component 4
+  measures recall. Python, Swift and Markdown files use the separators of their
+  language, and other files use the default ones.
 
 **Measured**
 
@@ -79,6 +81,21 @@ tokenizer:
 | 40 | 4,679 / 14,917 | 16% / 13% | 3% / 3% |
 | 30 | 6,904 / 21,479 | 1% / 1% | under 1% |
 
+The LangChain splitter on the same Celery commit, with up to 2,400 characters and up to
+400 of overlap:
+
+| | 60 lines | LangChain |
+| --- | --- | --- |
+| Chunks | 4,504 | 4,407 |
+| Time to split | 0.03 s | 0.12 s |
+| Chunks over 512 tokens (`bge-small-en-v1.5`) | 3,012 (67%) | 2,851 (65%) |
+| Tokens past the limit | 20% | 19% |
+| Longest chunk, in tokens | 2,403 | 1,654 |
+
+Of 10 random LangChain chunks, 8 were understandable on their own. The other two were
+methods of the worker's consumer without the name of their class, and a part of a
+changelog without its version.
+
 **Surprising**
 
 - Most chunks of 60 lines are too long for `bge-small-en-v1.5`. Comparing the two
@@ -86,6 +103,8 @@ tokenizer:
 - Starting one Git process per file took 113 seconds on iOS. A single
   `git cat-file --batch` process takes under one second.
 - Before they were skipped, translations were 21% of all iOS chunks.
+- LangChain hardly lowers the number of chunks over 512 tokens. It limits characters, and
+  2,400 of them are often more than 512 tokens.
 
 **Open**
 
