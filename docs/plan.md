@@ -5,6 +5,9 @@ and the [roadmap](roadmap.md) holds the milestones.
 
 ## How to use this plan
 
+Each component is an MVP: build the simplest version that passes the checkpoint, then go
+on. Improvements go to "Later" in the roadmap.
+
 Each component has four parts:
 
 - **Build:** the steps.
@@ -14,27 +17,47 @@ Each component has four parts:
 - **Explain:** questions to answer in your own words. If an answer is missing,
   go back before going on.
 
-Work on one component per branch and merge it when its checkpoint passes. After
-each one, write a few lines in `docs/notes.md`: what was decided, what was
-measured and what was surprising.
+Each issue gets its own branch and pull request. After a component, write a few lines in
+`docs/notes.md`: what was decided, what was measured and what was surprising.
 
 ## Code layout
 
 ```text
 src/agentic_code_review/
   config.py    settings from environment variables
-  cli.py       commands: index, search, review, eval
-  rag/         chunking, embeddings, storage, search, summaries, updates
-  llm/         LLM client, prompts, cost and cache
-  agent/       review graph, tools, fix graph
-  server/      FastAPI, webhooks, worker, MCP
-  github/      GitHub App client, diffs, comments
-evals/         dataset, variants, metrics, reports
-tests/
+  cli.py       commands: index, search, review, mcp
+  rag/         files, chunks, embeddings, vectors, search
+  review/      context, review, checks, agent, fixes
+  llm/         LLM client
+  db/          tables and connection
+  github/      GitHub App, diffs, comments
+  server/      FastAPI app and Celery worker
+migrations/    created by Alembic in component 3
+evals/         questions, bugs, reports
+tests/         one file per module, such as test_chunks.py for rag/chunks.py
 ```
 
-The `rag` and `agent` packages do not import from `server` or `github`. The CLI,
-the server and the evaluation all call the same code.
+Imports go in one direction:
+
+```mermaid
+flowchart LR
+    ENTRY[cli, server, evals] --> REVIEW[review]
+    ENTRY --> RAG[rag]
+    ENTRY --> GH[github]
+    REVIEW --> RAG
+    REVIEW --> LLM[llm]
+    RAG --> LLM
+    RAG --> DB[db]
+    REVIEW --> DB
+```
+
+- **Entry points are thin.** They read input, call `rag` or `review`, and show the result.
+  The same code then works in the CLI, the worker, the MCP server and the evaluation.
+- **Logic and services are separate.** Splitting, merging rankings and checking findings are
+  plain functions that need no database or network, so their tests are fast.
+- **Services are passed in as arguments.** Tests can then use a fake embedding model or LLM.
+- **A module is added when its component needs it.** There are no empty files or base
+  classes for later.
 
 ---
 
@@ -61,229 +84,168 @@ the server and the evaluation all call the same code.
 
 ### 3. Embeddings and storage
 
-- [ ] **Build:** Compose file with PostgreSQL and Qdrant for development, tables for
-  files, chunks and cache with SQLAlchemy and Alembic, dense vectors with FastEmbed
-  behind LangChain's `Embeddings` interface, a Qdrant collection, and the `index`
-  command
-- **Learn:** embeddings, cosine similarity, and content hashes as cache keys
-- **Checkpoint:** indexing the same commit twice creates no new embeddings, and
-  Qdrant can be rebuilt from PostgreSQL
-- **Explain:** why is PostgreSQL the source of truth and not Qdrant?
+- [ ] **Build:** Compose file with PostgreSQL and Qdrant, tables for repositories, files
+  and chunks, vectors with FastEmbed behind LangChain's `Embeddings` interface, a Qdrant
+  collection, and the `index` command. Each run replaces the whole repository
+- **Learn:** embeddings, cosine similarity, migrations
+- **Checkpoint:** `celery/celery` is indexed with one command, and a search with the
+  vector of a chunk returns that chunk first
+- **Explain:** why does each embedding model need its own collection? Why keep the code in
+  PostgreSQL and the vectors in Qdrant?
 
 ### 4. Hybrid search
 
-- [ ] **Build:** BM25 vectors, splitting names such as `fetchServer` into words,
-  merging both rankings, a LangChain retriever, and the `search` command
-- [ ] Write 20 sample questions with the expected files, 10 per repository
-- [ ] Compare the splitters: lines, LangChain, and LangChain with separators for
-  each language. Keep LangChain unless its recall is clearly lower, and remove the
-  others
-- [ ] Compare the two embedding models on quality, speed and memory
+- [ ] **Build:** BM25 vectors, merging both rankings, a LangChain retriever, and the
+  `search` command
+- [ ] Write 20 sample questions about Celery with the expected files
+- [ ] Compare both splitters and both embedding models. Keep LangChain unless its recall
+  is clearly lower, and remove the other splitter
 - **Learn:** dense and sparse search, reciprocal rank fusion *by hand first*, then
   Qdrant's version
 - **Checkpoint:** a table of recall@5 and recall@10 for dense, BM25 and hybrid
-- **Explain:** show one question that only dense search answers and one that only
-  BM25 answers. Why merge ranks and not scores?
+- **Explain:** show one question that only dense search answers and one that only BM25
+  answers. Why merge ranks and not scores?
 
 ### 5. Exact search
 
-- [ ] **Build:** `grep` with ripgrep and `read_file`, with limits on results and
-  on paths
+- [ ] **Build:** `grep` with ripgrep and `read_file`, with limits on results and paths
 - **Learn:** tool design: small inputs, short outputs, useful errors
-- **Checkpoint:** usages of a known function are found, and a path outside the
-  repository is refused
+- **Checkpoint:** usages of a known function are found, and a path outside the repository
+  is refused
 - **Explain:** when is exact search better than embeddings?
 
 ### 6. Updates
 
-- [ ] **Build:** compare file hashes between commits, handle added, modified,
-  deleted and renamed files, and drop outdated results
+- [ ] **Build:** compare the Git hash of each file, index only new and changed files, and
+  remove deleted ones
 - **Learn:** incremental indexing, and operations that are safe to repeat
-- **Checkpoint:** after 20 commits applied one by one, the index equals one built
-  from scratch. Stopping in the middle and running again gives the same result
+- **Checkpoint:** after a change to three files, only those are embedded, and the index
+  equals one built from scratch
 - **Explain:** why compare hashes and not follow each commit?
 
-> **M1 result:** search on `home-assistant/iOS` and one Python repository, with a
-> recall table.
+> **M1 result:** `acr search` on a real repository, with a recall table.
 
 ---
 
-## M2: Evaluation
+## M2: Review and evaluation
 
 ### 7. LLM client
 
-- [ ] **Build:** LiteLLM through `langchain-litellm`, with schema-checked output,
-  timeouts, retries, cache, cost tracking and optional Langfuse traces. Prompts in
-  versioned files
+- [ ] **Build:** LiteLLM through `langchain-litellm`, output checked by a schema, one
+  retry, recorded cost, and optional Langfuse traces
 - **Learn:** structured output, tokens and cost, and why output must be checked
-- **Checkpoint:** invalid output is retried once and then reported. The same call
-  a second time costs nothing
-- **Explain:** what should happen when the model returns a line that does not
-  exist?
+- **Checkpoint:** invalid output is retried once and then reported, and the cost of a call
+  is shown
+- **Explain:** what should happen when the model returns a line that does not exist?
 
-### 8. Dataset
+### 8. Review
 
-- [ ] **Build:** five cases first, then about 40 bugs and 10 clean pull requests,
-  with labels and a split into development and test sets
-- **Learn:** finding the change that introduced a bug, data leakage, labelling
-- **Checkpoint:** every case can be recreated by a script, and a person has
-  reviewed every label
-- **Explain:** how could the answer leak into the index, the diff or the prompt?
+- [ ] **Build:** read a diff, get context from a fixed search, ask for findings, check
+  them with code, and print them with the `review` command
+- **Learn:** prompt design, a limit on context, and checking claims against evidence
+- **Checkpoint:** one known bug is reviewed with and without context by changing only an
+  option, and every finding points to real code
+- **Explain:** what does the check remove, and what can it not catch?
 
-### 9. Review pipeline
+### 9. Evaluation
 
-- [ ] **Build:** read a diff, find changed names, retrieve, review, verify, and a
-  `review` command that only prints
-- **Learn:** prompt design, token budgets, and checking claims against evidence
-- **Checkpoint:** variants A, B and C run on one case by changing only a setting,
-  and every finding points to real code
-- **Explain:** what does the verify step remove, and what does it remove by
-  mistake?
+- [ ] **Build:** five known bugs first, then 15 bugs and 5 clean pull requests from Celery
+- [ ] A command that runs a context mode on them and writes a report with bugs found, false
+  comments, cost and time
+- **Learn:** precision and recall, separating development and test cases, small samples
+- **Checkpoint:** one command creates the report for the modes *none* and *fixed*
+- **Explain:** how could the answer leak into the diff, the index or the prompt?
 
-### 10. Evaluation runner
-
-- [ ] **Build:** run variants on the dataset, compute the metrics with confidence
-  intervals, judge explanations with an LLM, and write a report
-- [ ] Judge 30 results by hand and compare them with the LLM judge
-- [ ] Choose the default LLM
-- **Learn:** precision and recall, limits of an LLM judge, small sample sizes
-- **Checkpoint:** one command reproduces the report for A, B and C, and the
-  agreement with the human labels is known
-- **Explain:** is the difference between two variants real or noise?
-
-> **M2 result:** a baseline report, and ten missed bugs sorted by cause:
-> retrieval, reasoning or verification.
+> **M2 result:** a first report, and a list of missed bugs with the likely reason.
 
 ---
 
-## M3: Knowledge base and agent
+## M3: Agent
 
-### 11. Summaries and history
+### 10. File summaries
 
-- [ ] **Build:** file summaries, module overviews and commit history as search
-  layers, updated only for changed files
-- **Learn:** adding context to chunks before embedding, and search over several
-  levels
-- **Checkpoint:** the recall table from component 4 has a new row with summaries.
-  The cost of building them is recorded
+- [ ] **Build:** a short LLM summary for each source file in Celery's main package, stored
+  in PostgreSQL and searchable as an extra layer
+- **Learn:** adding context that the code does not say
+- **Checkpoint:** the recall table has a new row with summaries, and their cost is known
 - **Explain:** why may a summary help to find code but never serve as evidence?
 
-### 12. Agent
+### 11. Agent
 
-- [ ] **Build:** a loop in which the model calls `search_code`, `grep` and
-  `read_file`, with limits on calls, tokens and cost
+- [ ] **Build:** a loop in which the model calls `search_code`, `grep` and `read_file`, with
+  a limit on calls
 - [ ] Move the review into LangGraph
-- **Learn:** the agent loop *by hand first*, in plain Python, then LangGraph.
-  Stop conditions and repeated calls
-- **Checkpoint:** the agent always stops within its limits, and a trace shows every
-  tool call. Both versions pass the same tests
+- **Learn:** the agent loop *by hand first*, in plain Python, then LangGraph
+- **Checkpoint:** the agent always stops within its limit, and its tool calls can be read
+  afterwards
 - **Explain:** what does LangGraph give you that the plain loop did not?
 
-### 13. Experiment
+### 12. Comparison
 
-- [ ] **Build:** variants D and E on the development set, then one final run of all
-  variants on the test set
-- **Learn:** reading results honestly, and error analysis
-- **Checkpoint:** a report answers the research question, including cost, latency
-  and limits
-- **Explain:** when is the agent worth its extra cost? Which context was a
-  distraction?
+- [ ] **Build:** run *none*, *fixed* and *agent* once on the test cases and write the report
+- **Learn:** reading results honestly
+- **Checkpoint:** the report answers the question in the specs, with cost and limits
+- **Explain:** when is the agent worth its extra cost?
 
-> **M3 result:** the core of the project is complete: RAG, an agent and evidence.
+> **M3 result:** the core of the project is complete: RAG, an agent and numbers.
 
 ---
 
 ## M4: Product
 
-### 14. API and worker
+### 13. API and worker
 
-- [ ] **Build:** FastAPI endpoints, Celery worker with Redis, API key check
-- **Learn:** background jobs, and jobs that must not run twice
-- **Checkpoint:** the request returns at once, the review finishes in the worker,
-  and sending the same job twice creates one review
+- [ ] **Build:** FastAPI with a health check, a Celery worker with Redis, and a table for
+  reviews
+- **Learn:** background jobs, and jobs that may arrive twice
+- **Checkpoint:** a job returns at once and finishes in the worker, and the same job twice
+  creates one review
 - **Explain:** what happens if the worker stops during a review?
 
-### 15. GitHub App
+### 14. GitHub App
 
-- [ ] **Build:** app with minimal permissions, webhook signature check, access
-  tokens, reading diffs
+- [ ] **Build:** an app with minimal permissions, a signature check, reading the diff, and
+  comments on the right lines
 - **Learn:** webhook security and short-lived tokens
-- **Checkpoint:** a wrong signature is rejected, and a real event from a test
-  repository is accepted
+- **Checkpoint:** opening a pull request in a test repository produces comments, and a
+  wrong signature is rejected
 - **Explain:** why an app and not a personal access token?
 
-### 16. Review bot
+### 15. Docker image
 
-- [ ] **Build:** knowledge base updates on pushes, temporary overlay for pull
-  requests, line comments, budget per pull request
-- **Learn:** keeping data current, and showing failures to users
-- **Checkpoint:** opening a pull request in a test repository produces comments on
-  the right lines. New commits do not repeat old comments
-- **Explain:** which version of a file does the agent see, and how do you know?
+- [ ] **Build:** one image for `api` and `worker`, and a Compose file with all services
+- **Learn:** layers, volumes, and containers that do not run as root
+- **Checkpoint:** `docker compose up -d` gives a working server, and data survives a new
+  image
+- **Explain:** what is in the image, what is in a volume and what is in the environment?
 
-### 17. Docker image
-
-- [ ] **Build:** one image with `api` and `worker` roles, complete Compose file, volumes,
-  health checks, non-root user
-- **Learn:** small images, layers, and data that outlives a container
-- **Checkpoint:** on a clean machine, `docker compose up -d` gives a working
-  server. Replacing the image keeps the knowledge base. Memory use is recorded
-- **Explain:** what is in the image, what is in a volume and what is in the
-  environment?
-
-> **M4 result:** a self-hosted reviewer working on a real repository.
+> **M4 result:** a self-hosted reviewer that comments on a real pull request.
 
 ---
 
-## M5: Agent with actions
+## M5: Fixes, MCP and release
 
-### 18. Fix generation
+### 16. Fixes
 
-- [ ] **Build:** create a patch for a verified finding, and check its scope, size
-  and syntax
+- [ ] **Build:** `/fix` as a reply to a finding creates a patch, checks it, and opens a pull
+  request into the original branch
 - **Learn:** separating what a model proposes from what code allows
-- **Checkpoint:** patches outside the diff or in workflow files are refused
+- **Checkpoint:** a fix for a known bug is opened in a test repository and its CI runs. A
+  patch to another file is refused, and so is a user without write access
 - **Explain:** why are these checks in code and not in the prompt?
 
-### 19. Test and apply
+### 17. MCP
 
-- [ ] **Build:** fix branch, reading CI results, up to three attempts,
-  `/agent apply` with permission and commit checks
-- [ ] Measure the share of fixes that pass the original tests, on Python cases
-- **Learn:** agent feedback loops, and human approval
-- **Checkpoint:** a fix goes from finding to merged commit in a test repository.
-  A user without write access is refused, and so is an outdated fix
-- **Explain:** how could this loop run forever, and what prevents it?
-
-> **M5 result:** a recording of a bug found, fixed, tested and approved.
-
----
-
-## M6: Release
-
-### 20. MCP
-
-- [ ] **Build:** MCP over HTTP with `search_code`, `grep` and `read_file`
+- [ ] **Build:** `acr mcp` with `search_code`, `grep` and `read_file`
 - **Learn:** the MCP protocol, and sharing tools between agents
 - **Checkpoint:** Claude Code answers a question about an indexed repository
-  through the server, and a request without a key is refused
-- **Explain:** how do these tools differ from those the review agent uses?
+- **Explain:** what does MCP add, compared with calling the functions directly?
 
-### 21. Quality and safety gates
+### 18. Release
 
-- [ ] **Build:** a small evaluation in CI that fails on a clear drop, and a set of
-  prompt injection cases
-- **Learn:** regression tests for LLM systems, and untrusted input
-- **Checkpoint:** a deliberately bad prompt fails CI. The injection results are in
-  the report
-- **Explain:** how do you avoid a check that fails at random?
-
-### 22. Release
-
-- [ ] **Build:** versioned image for AMD64 and ARM64, setup guide, final report,
-  demo recording
+- [ ] **Build:** a published image, a setup guide, the final report and a short demo video
 - **Learn:** explaining trade-offs to people who did not build it
-- **Checkpoint:** someone else hosts the server by following the README only
+- **Checkpoint:** someone else starts the server by following the README only
 - **Explain:** what would you change with ten times more repositories?
 
-> **M6 result:** v1 is released.
+> **M5 result:** v1 is released.

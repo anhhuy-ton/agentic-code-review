@@ -1,54 +1,48 @@
 # agentic-code-review
 
-A self-hosted AI agent that learns your team's codebase, reviews every pull
-request with that knowledge, and proposes tested fixes.
+A self-hosted AI agent that learns a codebase, reviews pull requests with that
+knowledge, and proposes fixes. It is a project for learning and for a portfolio: every
+part is built in its simplest useful version and then measured.
 
-> **Status: planning.** The specs, roadmap and plan are written. No feature
-> is implemented yet, and no Docker image is published yet.
+> **Status: early development.** Files can be listed and split into chunks. Search,
+> reviews and the Docker image do not exist yet.
 
-## RAG: a knowledge base of your codebase
+## RAG: a knowledge base of the codebase
 
-- Combines code, file summaries, module overviews, docs and git history
 - Finds code by meaning and by keyword, and finds usages with exact search
-- Follows the default branch, so reviews do not rely on old code
-- Available to the whole team in Claude Code, Cursor and other MCP clients
+- Adds a short summary of each file, so that a search can match what code is for
+- Updates only the files that changed
+- Available in Claude Code, Cursor and other MCP clients
 
-## Agent: from finding a bug to a tested fix
+## Agent: from a pull request to a fix
 
-- Searches the knowledge base with tools until it has enough context, within
-  fixed limits on calls and cost
-- Comments on likely bugs, line by line, after checking its own findings
-- Writes a fix on a separate branch, reads the CI result and tries again if the
-  tests fail
-- Changes a pull request only after someone with write access comments
-  `/agent apply`
+- Searches the repository with tools, within a fixed limit on calls
+- Comments on likely bugs, line by line, after checking that its evidence exists
+- Opens a fix as a pull request when someone replies `/fix`. A person merges it
 
-Both parts are measured: bugs found, false comments, retrieval recall, fix
-success, cost and latency.
+A small evaluation compares reviews without context, with a fixed search and with the
+agent: bugs found, false comments, cost and time.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    GH[GitHub] -->|push, pull request| S[Server]
-    S --> KB[(Knowledge base)]
+    GH[GitHub] -->|pull request| S[Server]
     S --> A[Agent]
-    A <-->|search tools| KB
+    A <-->|search tools| KB[(Knowledge base)]
     A <--> LLM[LLM provider]
-    A -->|comments, fix branch| GH
-    IDE[Claude Code, Cursor] <-->|MCP| S
+    A -->|comments, fixes| GH
+    IDE[Claude Code, Cursor] <-->|MCP| KB
 ```
 
 ## Deployment
 
 The project is delivered as one Docker image. Docker Compose starts it together
-with PostgreSQL, Qdrant and Redis on any machine that runs Docker. One team runs one server:
+with PostgreSQL, Qdrant and Redis:
 
 1. Set the keys in `.env`.
 2. Start the services with `docker compose up -d`.
 3. Install the GitHub App on the chosen repositories.
-
-Team members need no extra account. They keep working in GitHub.
 
 ## Planned stack
 
@@ -60,14 +54,14 @@ Team members need no extra account. They keep working in GitHub.
 | Server | FastAPI, Celery, Redis, GitHub App |
 | Delivery | Docker, GitHub Actions, GitHub Container Registry |
 
-Search and review work on text, so any language can be used. Python and Swift are
-the ones covered by the evaluation.
+Search and review work on text, so any language can be used. The evaluation covers
+Python.
 
 ## Your keys and your code
 
-You bring your own LLM key. Building the knowledge base sends source files to the
-LLM provider you choose, and a review sends the diff and related code. Both also
-go to Langfuse if you enable tracing.
+You bring your own LLM key. Creating summaries sends source files to the LLM provider
+you choose, and a review sends the diff and related code. Both also go to Langfuse if
+you enable tracing.
 
 ## Development
 

@@ -90,4 +90,4 @@ tokenizer:
 **Open**
 
 - Celery contains private keys in an example and in a test. Such files would be
-  sent to the LLM for summaries. Decide how to handle them before component 11.
+  sent to the LLM as context for a review. Decide how to handle them before component 8.

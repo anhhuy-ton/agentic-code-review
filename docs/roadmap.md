@@ -1,59 +1,60 @@
 # Roadmap
 
-Milestones are in build order. Each one ends in something that works on its own
-and can be shown. Evaluation comes before the server, so that decisions are based
-on measurements.
-
-- [Specs](specs.md) say what is built and why.
-- The [implementation plan](plan.md) splits each milestone into components with
-  steps and checkpoints.
+Milestones are in build order. Each one ends in something that works and can be shown.
+The [specs](specs.md) say what is built and why. The [plan](plan.md) has the steps.
 
 | Milestone | Focus | Result to show | Components |
 | --- | --- | --- | --- |
-| M1 | RAG | Search any repository by meaning, keyword or exact text | 1 to 6 |
-| M2 | Evaluation | First review results with numbers | 7 to 10 |
-| M3 | Knowledge base and agent | Answer to the research question | 11 to 13 |
-| M4 | Product: GitHub App and server | Docker image that reviews real pull requests | 14 to 17 |
-| M5 | Agent with actions | Tested fixes applied with one comment | 18 to 19 |
-| M6 | Release | MCP, safety tests, published image and report | 20 to 22 |
+| M1 | RAG | Search a repository by meaning, keyword or exact text | 1 to 6 |
+| M2 | Review and evaluation | A review in the terminal, with first numbers | 7 to 9 |
+| M3 | Agent | An agent compared with a fixed search | 10 to 12 |
+| M4 | Product: GitHub App and server | Comments on a real pull request | 13 to 15 |
+| M5 | Fixes, MCP and release | A demo video and a published image | 16 to 18 |
 
 M0, the repository setup with specs and plan, is done.
 
+## How to keep it small
+
+- Build the simplest version that passes the checkpoint, then go on.
+- Put every improvement that comes to mind into "Later".
+- After M3 the core can be shown: RAG, an agent and numbers. After M4 it is a product.
+
+If time runs short, cut component 16 (fixes) first, then component 10 (summaries).
+
 ## Decision points
 
-Stop and decide before going on:
-
-1. **After component 4:** is search good enough on the sample questions? If not,
-   fix chunking and search before adding an LLM.
-2. **After the first five bugs in component 8:** is the effort per bug
-   acceptable? If not, reduce the dataset or add an existing benchmark.
-3. **After M3:** which retrieval mode becomes the default? Use the numbers, even
-   if the simple one wins.
-4. **Before M5:** is the rate of false comments acceptable? Do not write fixes for
-   bugs that are not real.
-
-## If time runs short
-
-Cut in this order:
-
-1. Retries in autofix (keep a single attempt)
-2. Autofix
-3. MCP
-
-Do not cut the knowledge base, the agent, the dataset or the comparison of
-variants. They are the point of the project.
+1. **After component 4:** is search good enough on the sample questions?
+2. **After the first five bugs in component 9:** is the effort per bug acceptable?
+3. **After M3:** which context mode becomes the default? Use the numbers, even if the
+   simple one wins.
 
 ## Later
 
-- Fine-tuned embedding model, trained on pairs of commit message and changed code
+Search and knowledge base:
+
+- A cache for vectors, so that Qdrant can be rebuilt without the model
+- Module overviews and commit history as extra layers
+- An index for each open pull request
 - Reranker
-- Syntax-aware chunks and a code graph with tree-sitter, if error analysis shows
-  a need
-- Feedback loop from reactions and applied fixes, once there are real users
+- Chunks and a code graph from tree-sitter
+- Fine-tuned embedding model
+
+Review and fixes:
+
+- Reading CI results and trying a fix again
+- Adding a fix to the pull request with one comment
+- Settings for each repository in a file
+- A second LLM as a fallback
+
+Evaluation:
+
+- More bugs, real bug-introducing changes, and Swift
+- An LLM judge, and confidence intervals
+- A small evaluation in CI, and prompt injection cases
+- Comparison with PR-Agent
+
+Operations:
+
+- MCP over HTTP for a whole team
+- Image for ARM64
 - Public demo server
-- Pushing fixes directly to the pull request branch
-- Fallback LLM
-- Review of the result after merging with the base branch
-- Fixes outside the diff
-- Evaluation data for TypeScript and other languages
-- Comparison with PR-Agent as an external baseline
