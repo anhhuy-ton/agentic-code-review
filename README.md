@@ -54,7 +54,7 @@ Team members need no extra account. They keep working in GitHub.
 
 | Area | Tools |
 | --- | --- |
-| RAG | Qdrant, FastEmbed, PostgreSQL, ripgrep |
+| RAG | LangChain, Qdrant, FastEmbed, PostgreSQL, ripgrep |
 | Agent | LangGraph, LiteLLM, MCP Python SDK |
 | Evaluation and tracing | pytest-based eval runner, Langfuse |
 | Server | FastAPI, Celery, Redis, GitHub App |

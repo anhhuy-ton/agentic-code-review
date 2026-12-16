@@ -13,7 +13,7 @@ on measurements.
 | M1 | RAG | Search any repository by meaning, keyword or exact text | 1 to 6 |
 | M2 | Evaluation | First review results with numbers | 7 to 10 |
 | M3 | Knowledge base and agent | Answer to the research question | 11 to 13 |
-| M4 | Product | Docker image that reviews real pull requests | 14 to 17 |
+| M4 | Product: GitHub App and server | Docker image that reviews real pull requests | 14 to 17 |
 | M5 | Agent with actions | Tested fixes applied with one comment | 18 to 19 |
 | M6 | Release | MCP, safety tests, published image and report | 20 to 22 |
 

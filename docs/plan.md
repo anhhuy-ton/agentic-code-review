@@ -51,16 +51,20 @@ the server and the evaluation all call the same code.
 
 - [ ] **Build:** list files from Git, skip generated and binary files, split into
   chunks of about 60 lines with 10 lines of overlap, keep path and line range
+- [ ] Split with LangChain instead: up to 2,400 characters with up to 400 of overlap.
+  Keep the first splitter until component 4 has compared both
 - **Learn:** how chunk size and overlap change what can be found
 - **Checkpoint:** a test shows that the chunks of a file cover every line, and
-  each chunk points back to the right lines
+  each chunk points back to the right lines. Lines without text may be left out
 - **Explain:** what is lost when a function is cut in half? What does a chunk that
   is too large do to its embedding?
 
 ### 3. Embeddings and storage
 
 - [ ] **Build:** Compose file with PostgreSQL and Qdrant for development, tables for
-  files, chunks and cache with SQLAlchemy and Alembic, dense vectors with FastEmbed, a Qdrant collection, and the `index` command
+  files, chunks and cache with SQLAlchemy and Alembic, dense vectors with FastEmbed
+  behind LangChain's `Embeddings` interface, a Qdrant collection, and the `index`
+  command
 - **Learn:** embeddings, cosine similarity, and content hashes as cache keys
 - **Checkpoint:** indexing the same commit twice creates no new embeddings, and
   Qdrant can be rebuilt from PostgreSQL
@@ -69,8 +73,11 @@ the server and the evaluation all call the same code.
 ### 4. Hybrid search
 
 - [ ] **Build:** BM25 vectors, splitting names such as `fetchServer` into words,
-  merging both rankings, and the `search` command
+  merging both rankings, a LangChain retriever, and the `search` command
 - [ ] Write 20 sample questions with the expected files, 10 per repository
+- [ ] Compare the splitters: lines, LangChain, and LangChain with separators for
+  each language. Keep LangChain unless its recall is clearly lower, and remove the
+  others
 - [ ] Compare the two embedding models on quality, speed and memory
 - **Learn:** dense and sparse search, reciprocal rank fusion *by hand first*, then
   Qdrant's version
@@ -105,8 +112,9 @@ the server and the evaluation all call the same code.
 
 ### 7. LLM client
 
-- [ ] **Build:** LiteLLM wrapper with schema-checked output, timeouts, retries,
-  cache, cost tracking and optional Langfuse traces. Prompts in versioned files
+- [ ] **Build:** LiteLLM through `langchain-litellm`, with schema-checked output,
+  timeouts, retries, cache, cost tracking and optional Langfuse traces. Prompts in
+  versioned files
 - **Learn:** structured output, tokens and cost, and why output must be checked
 - **Checkpoint:** invalid output is retried once and then reported. The same call
   a second time costs nothing

@@ -78,13 +78,15 @@ directly. The diagram leaves those links out to stay readable.
 | Language and tools | Python 3.12, uv, Ruff, pytest | Standard, fast setup |
 | Settings and schemas | Pydantic | Checks configuration and LLM output |
 | Command line | Typer | Small and typed |
+| Text splitting | LangChain `RecursiveCharacterTextSplitter` | One rule for every language, with a fixed maximum size |
+| RAG interfaces | LangChain `Document`, `Embeddings`, `BaseRetriever` | Search plugs into LangChain and LangGraph |
 | Embeddings | FastEmbed with `jina-embeddings-v2-base-code` | Made for code, runs on a CPU, no API cost |
 | Keyword search | FastEmbed BM25 | Finds exact names that embeddings miss |
 | Hybrid search | Qdrant | Dense and sparse search with filters in one engine |
 | Exact search | ripgrep | Finds usages in any language, no index needed |
 | Files, summaries, reviews, caches | PostgreSQL, SQLAlchemy, Alembic | Standard for services, safe for several processes, with tracked schema changes |
 | Agent workflow | LangGraph | Explicit states, bounded loops, resumable runs |
-| LLM access | LiteLLM | Switch provider by configuration |
+| LLM access | LiteLLM through `langchain-litellm` | Switch provider by configuration, with structured output and tool calls for LangGraph |
 | Tool access | Official MCP SDK | Standard protocol |
 | Web server | FastAPI | Typed API with generated docs |
 | Background jobs | Celery + Redis | Reviews take longer than a webhook may wait |
@@ -100,6 +102,17 @@ The embedding model is the starting choice. It is compared with the much smaller
 `bge-small-en-v1.5` before the index format is fixed. The default LLM is chosen
 in M2 from measured quality and cost.
 
+LangChain is used because it is widely known and fits LangGraph. Storage stays in
+this project's own code: the embedding cache, the PostgreSQL tables and the writes to
+Qdrant. The parts of LangChain that would replace them are left out:
+
+- `QdrantVectorStore` keeps the code itself in Qdrant and holds `qdrant-client` at an
+  old version. Here PostgreSQL is the source of truth.
+- `langchain-community` is no longer maintained. FastEmbed gets a small class of its
+  own that follows the `Embeddings` interface.
+- LangSmith is installed as a dependency but stays off, because traces can contain
+  code. Langfuse is the only tracing tool, and it is optional.
+
 LangChain chains, LlamaIndex and Neo4j are left out on purpose. Nothing
 in v1 needs them. Syntax-aware parsing with tree-sitter is added only if error
 analysis shows that plain text chunks cause missed bugs.
@@ -111,7 +124,7 @@ can match what code is for and not only what it says.
 
 | Layer | Content | Made by |
 | --- | --- | --- |
-| Code | Chunks of about 60 lines with 10 lines of overlap | Text splitting |
+| Code | Chunks of up to 2,400 characters with up to 400 of overlap | Text splitting |
 | File summary | Purpose, main functions, what it depends on | LLM |
 | Module overview | Role of a folder and how its files work together | LLM, from file summaries |
 | Docs | README, guides, architecture notes | Text splitting |
