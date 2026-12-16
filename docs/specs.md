@@ -68,7 +68,7 @@ MCP server and the evaluation call the same code.
 | Language and tools | Python 3.12, uv, Ruff, pytest | Standard, fast setup |
 | Settings and schemas | Pydantic | Checks configuration and LLM output |
 | Command line | Typer | Small and typed |
-| Text splitting | LangChain `RecursiveCharacterTextSplitter` | One rule for every language, with a fixed maximum size |
+| Text splitting | LangChain `RecursiveCharacterTextSplitter` | Cuts at functions and classes where the language is known, with a fixed maximum size |
 | RAG interfaces | LangChain `Document`, `Embeddings`, `BaseRetriever` | Search plugs into LangChain and LangGraph |
 | Embeddings | FastEmbed with `jina-embeddings-v2-base-code` | Made for code, runs on a CPU, no API cost |
 | Keyword search | FastEmbed BM25 | Finds exact names that embeddings miss |
