@@ -74,8 +74,9 @@ flowchart LR
 
 - [ ] **Build:** list files from Git, skip generated and binary files, split into
   chunks of about 60 lines with 10 lines of overlap, keep path and line range
-- [ ] Split with LangChain instead: up to 2,400 characters with up to 400 of overlap.
-  Keep the first splitter until component 4 has compared both
+- [ ] Split with LangChain instead: up to 2,400 characters with up to 400 of overlap,
+  with separators for Python, Swift and Markdown. Keep the first splitter until
+  component 4 has compared both
 - **Learn:** how chunk size and overlap change what can be found
 - **Checkpoint:** a test shows that the chunks of a file cover every line, and
   each chunk points back to the right lines. Lines without text may be left out
